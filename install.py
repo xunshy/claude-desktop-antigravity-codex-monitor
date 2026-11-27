@@ -107,8 +107,17 @@ def _retry(action, fallback, attempts: int = 8) -> None:
     fallback()
 
 
+def _clear_dir(path: pathlib.Path) -> None:
+    for child in path.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
 def replace_dir(src: pathlib.Path, dest: pathlib.Path) -> None:
-    if dest.exists() and not owned(dest):
+    # An empty folder holds nothing to lose (e.g. left behind when a running host kept it open).
+    if dest.exists() and not owned(dest) and any(dest.iterdir()):
         raise SystemExit(f"Refusing to overwrite {dest}: it was not created by this installer.")
     dest.parent.mkdir(parents=True, exist_ok=True)
     staging = pathlib.Path(tempfile.mkdtemp(prefix=f".{dest.name}-", dir=dest.parent))
@@ -116,11 +125,14 @@ def replace_dir(src: pathlib.Path, dest: pathlib.Path) -> None:
         target = staging / "x"
         shutil.copytree(src, target, ignore=IGNORE)
         (target / MARKER).write_text(f"installed {time.strftime('%Y-%m-%d %H:%M:%S')}\n", encoding="utf-8")
+        # A running host (e.g. Antigravity watching its plugins folder) can hold the folder itself open on
+        # Windows, so neither rename nor rmdir works on it: empty it and copy the new files in place.
         if dest.exists():
-            _retry(lambda: dest.rename(staging / "old"), fallback=lambda: shutil.rmtree(dest))
-        # A running host (e.g. Antigravity watching its plugins folder) can block renames on Windows;
-        # fall back to copying in place.
-        _retry(lambda: target.rename(dest), fallback=lambda: shutil.copytree(target, dest, dirs_exist_ok=True))
+            _retry(lambda: dest.rename(staging / "old"), fallback=lambda: _clear_dir(dest))
+        if dest.exists():
+            shutil.copytree(target, dest, dirs_exist_ok=True)
+        else:
+            _retry(lambda: target.rename(dest), fallback=lambda: shutil.copytree(target, dest, dirs_exist_ok=True))
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 

@@ -14,6 +14,8 @@
   sessions dims then slides the new tape in, follow-live scrolls smoothly, details expand softly, theme and
   language switches cross-fade, and narrow panes slide between list and detail. Polling now morphs the DOM in
   place instead of replacing it, so running animations no longer restart every second. Honours reduced motion.
+- Installer: when a running host holds its plugin folder open, empty it and copy in place instead of
+  failing half-way and leaving an empty folder; an empty leftover folder is taken over on the next run.
 - CJK-friendly font stacks (Microsoft YaHei UI / PingFang SC / Noto Sans SC fallbacks), still no external requests.
 
 ## 2.0.0 — 2026-11-27
