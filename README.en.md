@@ -3,6 +3,7 @@
 [简体中文](./README.md) · **English**
 
 [![tests](https://github.com/xunshy/claude-desktop-antigravity-codex-monitor/actions/workflows/tests.yml/badge.svg)](https://github.com/xunshy/claude-desktop-antigravity-codex-monitor/actions/workflows/tests.yml)
+![Version](https://img.shields.io/badge/version-2.1.0-34a853)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
 ![Deps](https://img.shields.io/badge/dependencies-0-2f9e5a)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -20,7 +21,35 @@ Let one coding agent see what another one is doing.
 
 A rewrite and extension of [Lyl101010/antigravity-codex-monitor](https://github.com/Lyl101010/antigravity-codex-monitor).
 
-![Light theme](assets/preview-light.png)
+![English UI](assets/preview-en.png)
+
+<details><summary>Chinese UI, light and dark</summary>
+
+![Chinese UI, light](assets/preview-light.png)
+
+![Chinese UI, dark](assets/preview-dark.png)
+
+</details>
+
+## The panel
+
+- **Summary row:** what is running, sessions active today (with a per-agent mix bar), failed or stalled
+  sessions, and Codex dispatches.
+- **Session list:** grouped into "running" and "recent". Green is Codex, blue is Antigravity, yellow is
+  Claude, and red is reserved for failures. Running sessions get a breathing dot and a sliding bar.
+- **Timeline:** every command shows its exit code and duration, and failed output opens by itself. File
+  edits show `+added −removed` line counts with a coloured diff, plus tool calls, reasoning summaries and
+  the final result.
+- **Filters and follow-live:** narrow the timeline to commands, edits, tools or messages; follow-live
+  scrolls smoothly to the newest action.
+- **中文 / EN:** switch in the header and the browser remembers it. The default follows `?lang=`, then the
+  host locale, then the browser language. Light and dark follow the host and can be switched by hand.
+- **Narrow panes:** in Antigravity's side pane it becomes a list ⇄ detail pair that slides between views.
+- **Quiet motion:** polling updates the page in place so animations don't restart every second, and reduced
+  motion is honoured.
+
+Try it without installing: `python plugin/server.py serve --open`, then open
+`http://127.0.0.1:18423/?demo=1` (add `&theme=dark` or `&lang=zh`).
 
 ## Install
 
@@ -34,7 +63,12 @@ python install.py verify      # real MCP stdio handshake
 ```
 
 Pick hosts with `--claude-code`, `--claude-desktop`, `--antigravity` or `--all`. Restart Claude Desktop /
-reload Antigravity afterwards. `python install.py uninstall` removes only what the installer created.
+reload Antigravity afterwards, then say "open the Agent Monitor".
+
+- **Upgrade:** `git pull`, then run `python install.py install` again; it replaces the old version in place.
+- **Uninstall:** `python install.py uninstall` removes only what the installer created.
+- If Antigravity is running and holds its plugin folder open, the installer copies files in place instead
+  of failing, and the first `.bak` of your Claude Desktop config is kept across re-installs.
 
 Claude Code plugin marketplace alternative:
 
@@ -77,7 +111,7 @@ A zero-dependency MCP server (stdlib only) reads, read-only:
 - Antigravity: `~/.gemini/antigravity/conversation_summaries.db` + `brain/<id>/.system_generated/logs/transcript.jsonl`
 - Claude Code: `~/.claude/projects/*/*.jsonl` + the live process registry `~/.claude/sessions/<pid>.json`
 
-The UI is one 38 KB HTML file that speaks the MCP Apps postMessage protocol inside Claude/Antigravity and
+The UI is one ~57 KB HTML file with no build step and no external requests that speaks the MCP Apps postMessage protocol inside Claude/Antigravity and
 plain HTTP at `http://127.0.0.1:18423` elsewhere. Polling sends only a fingerprint when nothing changed;
 parsing is cached by file signature and large transcripts are tail-read.
 
@@ -98,8 +132,10 @@ dashboard), `AGENT_MONITOR_HOME` (~/.agent-monitor), `AGENT_MONITOR_CODEX` (code
 
 ```bash
 python -m unittest discover -s tests -v
-python plugin/server.py serve --open      # demo data: http://127.0.0.1:18423/?demo=1&theme=dark
+python plugin/server.py serve --open      # demo data: http://127.0.0.1:18423/?demo=1&theme=dark&lang=en
 ```
+
+See [CHANGELOG.md](./CHANGELOG.md) for what changed in each version.
 
 ## License
 

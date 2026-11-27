@@ -3,6 +3,7 @@
 **简体中文** · [English](./README.en.md)
 
 [![tests](https://github.com/xunshy/claude-desktop-antigravity-codex-monitor/actions/workflows/tests.yml/badge.svg)](https://github.com/xunshy/claude-desktop-antigravity-codex-monitor/actions/workflows/tests.yml)
+![Version](https://img.shields.io/badge/version-2.1.0-34a853)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
 ![Deps](https://img.shields.io/badge/dependencies-0-2f9e5a)
 ![Hosts](https://img.shields.io/badge/hosts-Claude%20Code%20%7C%20Claude%20Desktop%20%7C%20Antigravity-4766f0)
@@ -17,21 +18,36 @@
 
 本项目基于 [Lyl101010/antigravity-codex-monitor](https://github.com/Lyl101010/antigravity-codex-monitor) 重写和扩展。
 
-![浅色界面](assets/preview-light.png)
+![浅色界面（中文）](assets/preview-light.png)
 
-<details><summary>深色界面</summary>
+<details><summary>深色界面 / English UI</summary>
 
 ![深色界面](assets/preview-dark.png)
 
+![English UI](assets/preview-en.png)
+
 </details>
+
+## 面板一览
+
+- **顶部概览**：运行中、今日活跃（附三个智能体的占比条）、失败 / 卡住、委派给 Codex 的任务，一眼看清全局。
+- **会话列表**：按「运行中」和「最近」分组；绿色是 Codex，蓝色是 Antigravity，黄色是 Claude，红色只用来标失败。运行中的会话用呼吸圆点和滑动进度条表示。
+- **时间线**：每条命令带退出码和耗时，失败的输出自动展开；文件改动显示 `+新增 −删除` 行数，点开看着色 Diff；还能看工具调用、思考摘要和最终结果。
+- **筛选和跟随**：按 全部 / 命令 / 改动 / 工具 / 消息 筛选；「实时跟随」会平滑滚动到最新动作。
+- **中文 / English**：右上角切换，浏览器会记住你的选择；默认依次跟随 `?lang=`、宿主语言、浏览器语言。浅色和深色主题会跟随宿主，也可以手动切换。
+- **窄屏也好用**：放进 Antigravity 侧栏这种窄面板时，自动变成「列表 ⇄ 详情」两页滑动切换。
+- **动效克制**：轮询时只局部更新页面，正在播放的动画不会每秒重来；系统开启「减少动态效果」时自动关闭动画。
+
+不装任何东西也能先看效果：`python plugin/server.py serve --open`，然后访问 `http://127.0.0.1:18423/?demo=1`（加 `&theme=dark`、`&lang=en` 切换主题和语言）。
 
 ## 和原项目相比
 
-| | antigravity-codex-monitor 1.x | 本项目 2.0 |
+| | antigravity-codex-monitor 1.x | 本项目 2.x |
 | --- | --- | --- |
 | 宿主 | 仅 Antigravity | Claude Code、Claude Desktop、Antigravity |
 | 能看到的智能体 | Codex（仅 `exec`） | Codex（exec / App / IDE / 子代理）、Antigravity 对话与子代理、Claude Code 会话 |
-| 依赖 | `pip install mcp` + 预编译 655 KB 前端 | **零依赖**：纯标准库 MCP 服务器 + 38 KB 单文件界面 |
+| 依赖 | `pip install mcp` + 预编译 655 KB 前端 | **零依赖**：纯标准库 MCP 服务器 + 约 57 KB 单文件界面，无构建步骤、不请求任何外部资源 |
+| 界面语言 | 中文 | 中文 / English 一键切换 |
 | 派单 | PowerShell / Bash 两套脚本，前台阻塞 | 一个跨平台 Python 派单器；MCP 工具后台派单，立即返回 `dispatch_id` |
 | 智能体自己盯盘 | 无（只能人看面板） | `wait_for_dispatch`、`watch_session`、`get_session` 把进度以文字摘要交给智能体 |
 | 没有面板的宿主 | 不可用 | 自动附带本地网页面板 `http://127.0.0.1:18423`，Claude Code 里也能看 |
@@ -50,7 +66,10 @@ python install.py verify      # 真实 MCP 握手验收
 ```
 
 只装某一个：`python install.py install --claude-code`、`--claude-desktop`、`--antigravity`，或 `--all`。
-装完后重启 Claude Desktop / 重新加载 Antigravity；Claude Code 新开会话即可。卸载：`python install.py uninstall`（只删除本安装器创建的内容，不碰任何会话历史）。
+装完后重启 Claude Desktop / 重新加载 Antigravity；Claude Code 新开会话即可。然后说一句「打开 Agent Monitor」。
+
+- **升级**：`git pull` 后再运行一次 `python install.py install`，会原地替换旧版本。
+- **卸载**：`python install.py uninstall`，只删除本安装器创建的内容，不碰任何会话历史。
 
 <details><summary>安装器做了什么</summary>
 
@@ -61,7 +80,9 @@ python install.py verify      # 真实 MCP 握手验收
 | Claude Desktop | 在 `claude_desktop_config.json` 的 `mcpServers` 中加入 `agent-monitor`（先备份为 `.bak`，其它条目原样保留） |
 | Antigravity | 安装插件到 `~/.gemini/config/plugins/agent-monitor`（可与旧版 `antigravity-codex-monitor` 并存） |
 
-Windows 上会自动跳过 Microsoft Store 的 `python.exe` 占位程序，使用真实解释器的绝对路径。
+- Windows 上会自动跳过 Microsoft Store 的 `python.exe` 占位程序，使用真实解释器的绝对路径。
+- Antigravity 运行时会占用插件目录，这时安装器会原地覆盖文件，而不是报错中断；上次中断留下的空目录会在下次安装时自动接管。
+- 重复安装不会覆盖第一次留下的 `.bak` 备份。
 </details>
 
 <details><summary>也可以用 Claude Code 插件市场安装</summary>
@@ -185,8 +206,10 @@ tests/                        单元测试（含伪造的 codex 可执行文件�
 ```bash
 python -m unittest discover -s tests -v
 python plugin/server.py serve --open        # 改 ui/app.html 后刷新浏览器即可
-# 离线演示数据：http://127.0.0.1:18423/?demo=1&theme=dark
+# 离线演示数据：http://127.0.0.1:18423/?demo=1&theme=dark&lang=en
 ```
+
+版本变化见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ## License
 
