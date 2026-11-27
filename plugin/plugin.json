@@ -1,7 +1,7 @@
 {
   "name": "agent-monitor",
   "displayName": "Agent Monitor (Claude · Antigravity · Codex)",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Live side-pane monitor for Codex, Antigravity and Claude Code sessions, plus one-call delegation to the official Codex CLI with a git-worktree safety net.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

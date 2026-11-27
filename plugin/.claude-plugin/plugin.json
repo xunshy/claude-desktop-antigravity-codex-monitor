@@ -1,6 +1,6 @@
 {
   "name": "agent-monitor",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Watch Codex, Antigravity and Claude Code sessions live and delegate scoped tasks to the official Codex CLI (codex exec) from Claude.",
   "author": { "name": "xunshy", "url": "https://github.com/xunshy" },
   "homepage": "https://github.com/xunshy/claude-desktop-antigravity-codex-monitor",

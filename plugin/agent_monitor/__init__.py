@@ -4,6 +4,6 @@ Pure standard library. Every reader is local and read-only; nothing here talks t
 service or touches credentials.
 """
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 APP_NAME = "agent-monitor"
 DISPLAY_NAME = "Claude · Antigravity · Codex Monitor"

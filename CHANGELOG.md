@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.1.0 — 2026-11-27
+
+- Chinese UI. Every label, status, relative time and duration is translated; a 中文 / EN switch in the header
+  is remembered per browser. The default follows `?lang=`, then the host locale, then the browser language.
+  Demo data (`?demo=1`) is bilingual too.
+- Redesigned dashboard in a four-colour, soft-shape style: tonal panels with large radii instead of outlined
+  boxes, pill chips and segmented filters. Green = Codex, blue = Antigravity, yellow = Claude, red = failures.
+  "Running" is shown by motion (breathing dot, sliding bar), not a colour of its own.
+- New summary row: running, active today (with a per-agent mix bar), failed or stalled, and Codex dispatches.
+- Session list is grouped into "running" and "recent"; file edits show `+added −removed` counts.
+- Motion: taps ripple and press in, selection and filter changes fade, new cards and events rise in, switching
+  sessions dims then slides the new tape in, follow-live scrolls smoothly, details expand softly, theme and
+  language switches cross-fade, and narrow panes slide between list and detail. Polling now morphs the DOM in
+  place instead of replacing it, so running animations no longer restart every second. Honours reduced motion.
+- CJK-friendly font stacks (Microsoft YaHei UI / PingFang SC / Noto Sans SC fallbacks), still no external requests.
+
 ## 2.0.0 — 2026-11-27
 
 First release of **Claude · Antigravity · Codex Monitor**, rebuilt from antigravity-codex-monitor 1.1.1.
