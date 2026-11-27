@@ -1,0 +1,18 @@
+{
+  "name": "agent-monitor",
+  "owner": { "name": "xunshy", "url": "https://github.com/xunshy" },
+  "metadata": {
+    "description": "Claude · Antigravity · Codex monitor: watch other coding agents live and delegate to Codex.",
+    "version": "2.0.0"
+  },
+  "plugins": [
+    {
+      "name": "agent-monitor",
+      "source": "./plugin",
+      "description": "Live monitor for Codex, Antigravity and Claude Code sessions + codex exec delegation with worktree isolation.",
+      "version": "2.0.0",
+      "category": "productivity",
+      "keywords": ["codex", "antigravity", "monitor", "mcp"]
+    }
+  ]
+}

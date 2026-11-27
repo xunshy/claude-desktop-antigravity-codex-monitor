@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agent Monitor</title>
+<style>
+/* Agent Monitor — "flight strip board": every agent session is a progress strip with a coloured
+   agent tab; the selected session unrolls into a time-stamped tape. System fonts only, so it renders
+   identically inside sandboxed MCP App iframes (no external requests). */
+:root{
+  --bg:#e9edf1; --board:#dfe4ea; --strip:#ffffff; --strip-sel:#f6f9fc; --ink:#17212b; --ink-2:#4a5866; --ink-3:#7c8996;
+  --rule:#c7d0d9; --rule-2:#dde3e9; --code:#f3f6f9; --code-ink:#22303d;
+  --codex:#0f9d84; --antigravity:#4766f0; --claude:#c8901a;
+  --run:#1aa3cf; --ok:#2f9e5a; --fail:#d6453d; --warn:#c77d12; --idle:#98a4b0;
+  --add:#e3f4e8; --add-ink:#1f6b3a; --del:#fbe6e4; --del-ink:#9d2a22; --hunk:#5b6bb0;
+  --sans:"Bahnschrift","DIN Alternate","Roboto Condensed","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --mono:"Cascadia Code","JetBrains Mono","SF Mono",ui-monospace,Menlo,Consolas,monospace;
+  --text:"Segoe UI Variable Text","Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",system-ui,sans-serif;
+  color-scheme:light;
+}
+:root[data-theme="dark"]{
+  --bg:#0f161d; --board:#0b1117; --strip:#16212b; --strip-sel:#1c2a36; --ink:#dbe4ec; --ink-2:#9fb0bf; --ink-3:#6d7f8f;
+  --rule:#2a3947; --rule-2:#21303c; --code:#101a23; --code-ink:#cfdbe5;
+  --codex:#2fc7a8; --antigravity:#7b93ff; --claude:#e5b143;
+  --run:#3cc3ef; --ok:#4cc27a; --fail:#f2685f; --warn:#e9a23b; --idle:#5f7080;
+  --add:#123322; --add-ink:#8fe0aa; --del:#3a1a1a; --del-ink:#ffa39b; --hunk:#9aa8ef;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 var(--text)}
+body{overflow:hidden}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--run);outline-offset:2px}
+.app{display:grid;grid-template-rows:auto 1fr auto;height:100vh}
+html[data-mode="inline"] .app{height:640px}
+
+/* header ----------------------------------------------------------------- */
+.top{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--rule);background:var(--board);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:9px;font-family:var(--sans);font-weight:600;font-size:16px;letter-spacing:.01em;white-space:nowrap}
+.brand svg{flex:none}
+.lanes{display:flex;gap:4px;flex:1;min-width:0;flex-wrap:wrap}
+.lane{display:flex;align-items:center;gap:7px;padding:4px 10px 4px 8px;border:1px solid transparent;border-radius:3px;background:none;cursor:pointer;font-family:var(--sans);font-size:13.5px;color:var(--ink-2)}
+.lane:hover{background:var(--strip)}
+.lane[aria-pressed="true"]{background:var(--strip);border-color:var(--rule);color:var(--ink)}
+.lane i{width:4px;height:16px;border-radius:1px;background:var(--ink-3)}
+.lane b{font-weight:600;font-variant-numeric:tabular-nums}
+.lane .live{color:var(--run);font-variant-numeric:tabular-nums}
+.lane[data-off="true"]{opacity:.45}
+.tools{display:flex;gap:6px;align-items:center}
+.search{width:150px;padding:5px 9px;border:1px solid var(--rule);border-radius:3px;background:var(--strip);color:var(--ink);font:13px var(--text)}
+.icon{width:30px;height:30px;display:grid;place-items:center;border:1px solid var(--rule);border-radius:3px;background:var(--strip);cursor:pointer;color:var(--ink-2)}
+.icon:hover{color:var(--ink)}
+
+/* body ------------------------------------------------------------------- */
+.main{display:grid;grid-template-columns:minmax(260px,330px) 1fr;min-height:0}
+.board{overflow:auto;border-right:1px solid var(--rule);background:var(--board);padding:8px}
+.tape{overflow:auto;min-width:0;position:relative}
+
+.strip{all:unset;box-sizing:border-box;display:grid;grid-template-columns:6px 1fr;width:100%;margin-bottom:6px;background:var(--strip);border:1px solid var(--rule-2);border-radius:2px;cursor:pointer;overflow:hidden}
+.strip:hover{border-color:var(--rule)}
+.strip[aria-current="true"]{background:var(--strip-sel);border-color:var(--ink-3);box-shadow:inset 0 0 0 1px var(--ink-3)}
+.strip:focus-visible{outline:2px solid var(--run);outline-offset:1px}
+.strip .tab{background:var(--c)}
+.strip .body{padding:8px 10px 8px 10px;min-width:0}
+.r1{display:flex;gap:8px;align-items:flex-start}
+.title{font-family:var(--sans);font-size:14.5px;font-weight:500;line-height:1.25;flex:1;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.r2{display:flex;gap:10px;margin-top:4px;font-size:12px;color:var(--ink-3);white-space:nowrap;overflow:hidden}
+.r2 span{overflow:hidden;text-overflow:ellipsis}
+.act{margin-top:6px;font:12px/1.35 var(--mono);color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{margin-left:14px;width:calc(100% - 14px)}
+.board{overflow-x:hidden}
+.sub .tab{opacity:.55}
+
+.st{flex:none;display:inline-flex;align-items:center;gap:5px;font:600 11.5px var(--sans);letter-spacing:.02em;padding:2px 7px 2px 6px;border-radius:2px;color:var(--sc);background:color-mix(in srgb,var(--sc) 13%,transparent)}
+.st::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sc)}
+.st[data-s="running"]{--sc:var(--run)}
+.st[data-s="running"]::before{animation:pulse 1.4s ease-in-out infinite}
+.st[data-s="failed"],.st[data-s="aborted"]{--sc:var(--fail)}
+.st[data-s="stalled"],.st[data-s="queued"],.st[data-s="cancelled"],.st[data-s="stopped"]{--sc:var(--warn)}
+.st[data-s="completed"]{--sc:var(--ok)}
+.st[data-s="idle"]{--sc:var(--idle)}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
+
+.agent-codex{--c:var(--codex)} .agent-antigravity{--c:var(--antigravity)} .agent-claude{--c:var(--claude)}
+
+/* detail ------------------------------------------------------------------ */
+.head{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--rule);padding:12px 18px 10px}
+.head .back{display:none}
+.who{display:flex;align-items:center;gap:8px;font:600 12.5px var(--sans);color:var(--c)}
+.who .sq{width:10px;height:10px;background:var(--c);border-radius:1px}
+.head h1{margin:4px 0 8px;font:500 19px/1.25 var(--sans);letter-spacing:.005em;word-break:break-word}
+.facts{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12.5px;color:var(--ink-2)}
+.facts dt{display:inline;color:var(--ink-3);margin-right:5px}
+.facts dd{display:inline;margin:0;font-family:var(--mono);font-size:12px}
+.facts div{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.meter{display:inline-block;width:46px;height:5px;background:var(--rule-2);border-radius:3px;vertical-align:middle;margin-left:6px;overflow:hidden}
+.meter b{display:block;height:100%;background:var(--ok)}
+.filters{display:flex;gap:4px;margin-top:10px;flex-wrap:wrap}
+.chip{padding:2px 9px;border:1px solid var(--rule);border-radius:2px;background:none;font:12.5px var(--sans);color:var(--ink-2);cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.follow{margin-left:auto}
+
+.turn{padding:14px 18px 6px;border-bottom:1px dashed var(--rule)}
+.prompt{display:grid;grid-template-columns:62px 1fr;gap:10px;margin-bottom:10px}
+.prompt .t,.ev .t{font:11.5px/1.9 var(--mono);color:var(--ink-3);text-align:right;font-variant-numeric:tabular-nums}
+.prompt .box{background:var(--strip);border:1px solid var(--rule-2);border-left:3px solid var(--ink-2);padding:8px 11px;white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;font-size:13.5px}
+.turnmeta{font-size:12px;color:var(--ink-3);margin:-4px 0 8px 72px;display:flex;gap:14px;flex-wrap:wrap}
+.ev{display:grid;grid-template-columns:62px 14px 1fr;gap:0 10px;position:relative}
+.ev .rail{position:relative}
+.ev .rail::before{content:"";position:absolute;left:6px;top:0;bottom:0;width:1px;background:var(--rule)}
+.ev .rail::after{content:"";position:absolute;left:2px;top:7px;width:9px;height:9px;border-radius:50%;background:var(--bg);border:2px solid var(--k,var(--ink-3))}
+.ev .c{padding:2px 0 10px;min-width:0}
+.k-command{--k:var(--ink-2)} .k-file_change{--k:var(--antigravity)} .k-tool{--k:var(--ink-3)} .k-message{--k:var(--ok)} .k-error{--k:var(--fail)} .k-thinking{--k:var(--rule)}
+.cmd{display:flex;gap:8px;align-items:baseline;font:12.5px/1.5 var(--mono);color:var(--code-ink);background:var(--code);border:1px solid var(--rule-2);padding:5px 9px;border-radius:2px}
+.cmd code{flex:1;min-width:0;white-space:pre-wrap;word-break:break-all}
+.cmd .dollar{color:var(--ink-3);user-select:none}
+.exit{flex:none;font:600 11px var(--sans);padding:1px 6px;border-radius:2px}
+.exit.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.exit.bad{color:var(--fail);background:color-mix(in srgb,var(--fail) 14%,transparent)}
+.exit.run{color:var(--run);background:color-mix(in srgb,var(--run) 14%,transparent)}
+details>summary{cursor:pointer;color:var(--ink-3);font-size:12px;list-style:none;padding:3px 0}
+details>summary::-webkit-details-marker{display:none}
+details>summary::before{content:"▸ ";display:inline-block;width:1em}
+details[open]>summary::before{content:"▾ "}
+pre.out{margin:2px 0 0;padding:8px 10px;background:var(--code);border:1px solid var(--rule-2);font:12px/1.45 var(--mono);color:var(--code-ink);white-space:pre-wrap;word-break:break-word;max-height:340px;overflow:auto;border-radius:2px}
+.file{display:flex;gap:8px;align-items:baseline;font:12.5px var(--mono);word-break:break-all}
+.fk{flex:none;font:600 11px var(--sans);padding:0 5px;border-radius:2px;border:1px solid currentColor}
+.fk.add{color:var(--ok)} .fk.delete{color:var(--fail)} .fk.update,.fk.edit{color:var(--antigravity)}
+.diff{margin:3px 0 4px;border:1px solid var(--rule-2);font:12px/1.45 var(--mono);max-height:420px;overflow:auto;background:var(--code);border-radius:2px}
+.diff div{white-space:pre-wrap;word-break:break-word;padding:0 10px}
+.diff .a{background:var(--add);color:var(--add-ink)} .diff .d{background:var(--del);color:var(--del-ink)} .diff .h{color:var(--hunk);padding-top:3px}
+.tool{font:12.5px var(--mono);color:var(--ink-2)}
+.tool b{color:var(--ink);font-weight:600}
+.tool .bad{color:var(--fail)}
+.msg{font-size:13.5px;line-height:1.55;word-break:break-word;max-width:78ch}
+.msg pre{background:var(--code);border:1px solid var(--rule-2);padding:7px 10px;overflow:auto;font:12px/1.45 var(--mono);border-radius:2px}
+.msg code{font:12.5px var(--mono);background:var(--code);padding:0 3px;border-radius:2px}
+.msg p{margin:0 0 6px}
+.think{font-size:12.5px;color:var(--ink-3);font-style:italic;white-space:pre-wrap}
+.err{color:var(--fail);font-size:13px;white-space:pre-wrap}
+.final{margin:4px 0 12px 72px;border:1px solid var(--rule);border-left:3px solid var(--ok);background:var(--strip);padding:9px 12px}
+.final h3{margin:0 0 4px;font:600 12.5px var(--sans);color:var(--ok)}
+.files{margin:0 0 12px 72px;display:flex;flex-wrap:wrap;gap:5px}
+.files span{font:11.5px var(--mono);padding:1px 6px;border:1px solid var(--rule);border-radius:2px;color:var(--ink-2);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.more{margin:8px 18px;color:var(--ink-3);font-size:12px}
+.empty{padding:48px 24px;color:var(--ink-2);max-width:56ch}
+.empty h2{font:500 18px var(--sans);color:var(--ink);margin:0 0 8px}
+.empty code{font:12.5px var(--mono);background:var(--code);padding:1px 4px}
+
+.foot{display:flex;gap:14px;align-items:center;padding:5px 14px;border-top:1px solid var(--rule);background:var(--board);font-size:11.5px;color:var(--ink-3);white-space:nowrap;overflow:hidden}
+.foot .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:5px}
+.foot .dot.off{background:var(--fail)}
+.foot .demo{color:var(--warn)}
+.foot .sp{flex:1}
+
+/* narrow panes (Antigravity side pane, phones): one column, list <-> detail */
+@media (max-width:760px){
+  .top{gap:8px 10px;padding:8px 10px}
+  .lanes{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .tools{margin-left:auto}
+  .lane{flex:none}
+  .main{grid-template-columns:1fr}
+  .board{border-right:0}
+  .app[data-view="detail"] .board{display:none}
+  .app[data-view="list"] .tape{display:none}
+  .head{position:static}
+  .head .back{display:inline-flex;margin-bottom:6px}
+  .search{width:110px}
+  .brand span{display:none}
+  .prompt,.ev{grid-template-columns:44px 1fr}
+  .ev{grid-template-columns:44px 12px 1fr;gap:0 7px}
+  .turnmeta,.final,.files{margin-left:0}
+  .head,.turn{padding-left:12px;padding-right:12px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app" id="app" data-view="list">
+  <header class="top">
+    <div class="brand" title="Claude · Antigravity · Codex Monitor">
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="1" y="2" width="20" height="5" rx="1" fill="var(--codex)"/><rect x="1" y="8.5" width="14" height="5" rx="1" fill="var(--antigravity)"/><rect x="1" y="15" width="17" height="5" rx="1" fill="var(--claude)"/></svg>
+      <span>Agent Monitor</span>
+    </div>
+    <nav class="lanes" id="lanes" aria-label="Filter by agent"></nav>
+    <div class="tools">
+      <input class="search" id="q" type="search" placeholder="Filter sessions" aria-label="Filter sessions">
+      <button class="icon" id="full" title="Expand" hidden aria-label="Expand to full screen"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></svg></button>
+      <button class="icon" id="theme" title="Switch theme" aria-label="Switch theme"><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.5v11a5.5 5.5 0 0 1 0-11z"/></svg></button>
+    </div>
+  </header>
+  <div class="main">
+    <section class="board" id="board" aria-label="Sessions"></section>
+    <section class="tape" id="tape" aria-live="off"></section>
+  </div>
+  <footer class="foot" id="foot"></footer>
+</div>
+<script>
+"use strict";
+const VERSION = "2.0.0";
+const AGENTS = [["all","All"],["codex","Codex"],["antigravity","Antigravity"],["claude","Claude"]];
+const KINDS = [["all","Everything"],["command","Commands"],["file_change","Edits"],["tool","Tools"],["message","Messages"]];
+const S = { st:null, detail:null, fp:"", selected:"", agent:"all", q:"", kind:"all", follow:true,
+            open:new Set(), transport:null, lastOk:0, error:"", userPicked:false, hostTheme:null };
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const params = new URLSearchParams(location.search);
+
+/* ---------------------------------------------------------------- format */
+function ago(ms){ if(!ms) return "—"; const s=Math.max(0,(Date.now()-ms)/1000|0);
+  return s<60?s+"s ago":s<3600?(s/60|0)+"m ago":s<86400?(s/3600|0)+"h ago":(s/86400|0)+"d ago"; }
+function clock(ms){ if(!ms) return ""; const d=new Date(ms); return d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}); }
+function num(n){ n=n||0; return n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?(n/1e3).toFixed(1)+"k":String(n); }
+function dur(s){ if(s==null) return ""; return s<60? s.toFixed(s<10?1:0)+"s" : (s/60|0)+"m "+Math.round(s%60)+"s"; }
+const AGENT_NAME = {codex:"Codex", antigravity:"Antigravity", claude:"Claude Code"};
+const STATUS_TEXT = {running:"Running", idle:"Idle", completed:"Done", failed:"Failed", aborted:"Aborted", stalled:"Stalled", queued:"Queued", cancelled:"Cancelled", stopped:"Stopped"};
+const pill = s => `<span class="st" data-s="${esc(s)}">${esc(STATUS_TEXT[s]||s)}</span>`;
+
+function md(text){
+  const parts = String(text||"").split(/```[^\n]*\n?/);
+  return parts.map((p,i)=>{
+    if(i%2) return `<pre>${esc(p.replace(/\n$/,""))}</pre>`;
+    return esc(p).split(/\n{2,}/).map(par=>{
+      par = par.replace(/`([^`\n]+)`/g,"<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>")
+               .replace(/^#{1,6} (.*)$/gm,"<strong>$1</strong>").replace(/\n/g,"<br>");
+      return par.trim()?`<p>${par}</p>`:"";
+    }).join("");
+  }).join("");
+}
+function diffHtml(d){
+  return String(d||"").split("\n").map(l=>{
+    const c = l.startsWith("@@")?"h": l.startsWith("+")?"a": l.startsWith("-")?"d":"";
+    return `<div class="${c}">${esc(l)||"&nbsp;"}</div>`;
+  }).join("");
+}
+
+/* ---------------------------------------------------------------- render */
+function renderLanes(){
+  const a = S.st?.agents || {};
+  let total=0, run=0; for(const k in a){ total+=a[k].sessions; run+=a[k].running; }
+  $("lanes").innerHTML = AGENTS.map(([k,label])=>{
+    const c = k==="all" ? {sessions:total,running:run,enabled:true} : (a[k]||{sessions:0,running:0,enabled:true});
+    return `<button class="lane agent-${k}" data-agent="${k}" aria-pressed="${S.agent===k}" data-off="${!c.enabled}"
+      title="${c.enabled? c.running+' running of '+c.sessions : 'Source disabled'}">
+      ${k==="all"?"":`<i style="background:var(--c)"></i>`}${esc(label)} <b>${c.sessions}</b>${c.running?`<span class="live">● ${c.running}</span>`:""}</button>`;
+  }).join("");
+}
+function visibleSessions(){
+  const q = S.q.trim().toLowerCase();
+  return (S.st?.sessions||[]).filter(s=> (S.agent==="all"||s.agent===S.agent) &&
+    (!q || [s.title,s.project,s.cwd,s.model,s.id,s.last_activity].join(" ").toLowerCase().includes(q)));
+}
+function renderBoard(){
+  const list = visibleSessions();
+  if(!S.st){ $("board").innerHTML = `<div class="empty"><h2>Connecting…</h2></div>`; return; }
+  if(!list.length){ $("board").innerHTML = `<div class="empty"><h2>No sessions</h2>Nothing from ${S.agent==="all"?"any agent":AGENT_NAME[S.agent]} matches yet. Start a Codex, Antigravity or Claude Code task and it shows up here within a second.</div>`; return; }
+  const keys = new Set(list.map(s=>s.key));
+  $("board").innerHTML = list.map(s=>{
+    const sub = s.parent_id && keys.has(s.agent+":"+s.parent_id);
+    const disp = (s.dispatches||[])[0];
+    return `<button class="strip agent-${s.agent}${sub?" sub":""}" data-key="${esc(s.key)}" aria-current="${s.key===S.selected}">
+      <span class="tab"></span><span class="body">
+        <span class="r1"><span class="title">${esc(s.title||"(untitled)")}</span>${pill(s.status)}</span>
+        <span class="r2"><span>${esc(AGENT_NAME[s.agent])}</span>${s.project?`<span>${esc(s.project)}</span>`:""}${s.model?`<span>${esc(s.model)}</span>`:""}<span>${ago(s.updated_ms)}</span>${disp?`<span title="dispatched by ${esc(disp.host)}">from ${esc(disp.host||"cli")}</span>`:""}</span>
+        ${s.last_activity?`<span class="act">${esc(s.last_activity)}</span>`:""}
+      </span></button>`;
+  }).join("");
+}
+
+function evHtml(ev, id){
+  const t = `<span class="t">${clock(ev.ts)}</span><span class="rail"></span>`;
+  const isOpen = S.open.has(id);
+  let c = "";
+  switch(ev.kind){
+    case "command": {
+      const code = ev.exit_code, running = ev.status==="running" && code==null;
+      const badge = running?`<span class="exit run">running</span>`: code==null?"": `<span class="exit ${code===0?"ok":"bad"}">exit ${code}${ev.duration_s?" · "+dur(ev.duration_s):""}</span>`;
+      c = `<div class="cmd"><span class="dollar">$</span><code>${esc(ev.cmd)}</code>${badge}</div>`;
+      if(ev.output) c += `<details data-id="${id}" ${isOpen||(code&&code!==0&&!S.open.has("x"+id))?"open":""}><summary>Output${ev.description?" — "+esc(ev.description):""}</summary><pre class="out">${esc(ev.output)}</pre></details>`;
+      break; }
+    case "file_change":
+      c = (ev.changes||[]).map((ch,i)=>`<div class="file"><span class="fk ${esc(ch.kind)}">${esc(ch.kind||"edit")}</span><span>${esc(ch.path)}</span></div>`+
+        (ch.diff?`<details data-id="${id}-${i}" ${S.open.has(id+"-"+i)?"open":""}><summary>Diff (${ch.diff.split("\n").length} lines)</summary><div class="diff">${diffHtml(ch.diff)}</div></details>`:"")).join("")
+        + (ev.error?`<div class="err">${esc(ev.error)}</div>`:"");
+      break;
+    case "tool":
+      c = `<div class="tool"><b>${esc(ev.name)}</b>${ev.is_error?` <span class="bad">failed</span>`:""}${ev.status==="running"?` <span class="exit run">running</span>`:""}${ev.summary?` <span>${esc(ev.summary)}</span>`:""}</div>`;
+      if(ev.input||ev.output) c += `<details data-id="${id}" ${isOpen?"open":""}><summary>Details</summary>${ev.input?`<pre class="out">${esc(ev.input)}</pre>`:""}${ev.output?`<pre class="out">${esc(ev.output)}</pre>`:""}</details>`;
+      break;
+    case "message": c = `<div class="msg">${md(ev.text)}</div>`; break;
+    case "thinking": c = `<details data-id="${id}" ${isOpen?"open":""}><summary>Thinking</summary><div class="think">${esc(ev.text)}</div></details>`; break;
+    case "error": c = `<div class="err">${esc(ev.text)}</div>`; break;
+    default: return "";
+  }
+  return `<div class="ev k-${ev.kind}">${t}<div class="c">${c}</div></div>`;
+}
+
+function renderTape(){
+  const d = S.detail, tape = $("tape");
+  if(!d){
+    tape.innerHTML = S.st && !(S.st.sessions||[]).length ? `<div class="empty"><h2>Waiting for agent activity</h2>
+      This panel follows Codex, Antigravity and Claude Code sessions on this computer. Ask Claude or Antigravity to
+      <code>dispatch_codex</code> a task, or start any agent session, and its commands, edits and results appear here live.</div>`
+      : `<div class="empty"><h2>Select a session</h2>Pick a strip on the left to follow it.</div>`;
+    return;
+  }
+  const nearBottom = tape.scrollHeight - tape.scrollTop - tape.clientHeight < 80;
+  const prevTop = tape.scrollTop;
+  const sm = d.summary||{}, tok = d.tokens;
+  const hit = tok && tok.input ? Math.round(100*(tok.cached||0)/tok.input) : null;
+  const disp = (d.dispatches||[])[0];
+  const facts = [
+    d.cwd && ["Folder", d.cwd],
+    d.model && ["Model", d.model + (d.effort?" ("+d.effort+")":"")],
+    tok && ["Tokens", `${num(tok.input)} in, ${num(tok.output)} out`],
+    hit!=null && ["Cache", `${hit}%<span class="meter"><b style="width:${hit}%"></b></span>`, true],
+    disp && ["Dispatch", `${disp.dispatch_id} from ${disp.host||"cli"}, ${disp.mode||""} ${disp.sandbox?"/ "+disp.sandbox:""}`],
+    d.branch && ["Branch", d.branch],
+    d.source && ["Source", d.source],
+  ].filter(Boolean);
+  let html = `<div class="head agent-${d.agent}">
+    <button class="chip back" id="back">‹ All sessions</button>
+    <div class="who"><span class="sq"></span>${esc(AGENT_NAME[d.agent])} ${pill(d.status)}<span style="color:var(--ink-3);font-weight:400">updated ${ago(d.updated_ms)}</span></div>
+    <h1>${esc(d.title||"(untitled)")}</h1>
+    <dl class="facts">${facts.map(([k,v,raw])=>`<div><dt>${k}</dt><dd>${raw?v:esc(v)}</dd></div>`).join("")}</dl>
+    <div class="filters">${KINDS.map(([k,l])=>`<button class="chip" data-kind="${k}" aria-pressed="${S.kind===k}">${l}</button>`).join("")}
+      <button class="chip follow" id="follow" aria-pressed="${S.follow}" title="Keep the newest activity in view">Follow live</button></div>
+  </div>`;
+  if(d.hidden_turns) html += `<div class="more">${d.hidden_turns} earlier turn(s) not shown.</div>`;
+  (d.turns||[]).forEach((t,ti)=>{
+    const meta = [t.model, t.duration_s!=null && "took "+dur(t.duration_s), t.cmd_count && t.cmd_count+" commands",
+      t.files?.length && t.files.length+" files", t.tokens && num(t.tokens.total||0)+" tokens"].filter(Boolean);
+    html += `<article class="turn"><div class="prompt"><span class="t">${clock(t.started_ms)}</span><div class="box">${esc(t.prompt||"(continuing)")}</div></div>`;
+    html += `<div class="turnmeta">${pill(t.status)}${meta.map(m=>`<span>${esc(m)}</span>`).join("")}</div>`;
+    if(t.hidden_events) html += `<div class="more">${t.hidden_events} earlier event(s) not shown.</div>`;
+    (t.events||[]).forEach((ev,ei)=>{ if(S.kind==="all"||ev.kind===S.kind) html += evHtml(ev, `${ti}.${ei}`); });
+    if(t.files?.length && S.kind!=="message") html += `<div class="files">${t.files.map(f=>`<span title="${esc(f.path)}">${esc(f.kind)} ${esc(f.path.split(/[\\/]/).pop())}</span>`).join("")}</div>`;
+    if(t.final_message && t.status!=="running") html += `<div class="final"><h3>Result</h3><div class="msg">${md(t.final_message)}</div></div>`;
+    html += `</article>`;
+  });
+  tape.innerHTML = html;
+  if(S.follow && (nearBottom || d.status==="running")) tape.scrollTop = tape.scrollHeight; else tape.scrollTop = prevTop;
+}
+
+function renderFoot(){
+  const ok = Date.now()-S.lastOk < 15000;
+  const mode = S.transport?.name || "…";
+  $("foot").innerHTML = `<span><span class="dot ${ok?"":"off"}"></span>${ok?"Live":"Reconnecting"}</span>
+    <span>${mode==="demo"?`<span class="demo">Demo data</span>`:mode==="mcp"?"Connected through MCP":"Local dashboard"}</span>
+    <span>${S.st?"Updated "+ago(S.st.generated_ms):""}</span><span class="sp"></span>
+    <span>${S.error?esc(S.error):"Read-only. Nothing leaves this computer."}</span><span>v${VERSION}</span>`;
+}
+function render(){ renderLanes(); renderBoard(); renderTape(); renderFoot(); }
+
+/* ------------------------------------------------------------- transports */
+class Mcp {
+  constructor(){ this.name="mcp"; this.id=0; this.pending=new Map(); this.onResult=null;
+    addEventListener("message", e=>this.recv(e)); }
+  post(m){ window.parent.postMessage(m, "*"); }
+  request(method, params, timeout=20000){ const id=++this.id; this.post({jsonrpc:"2.0",id,method,params});
+    return new Promise((res,rej)=>{ this.pending.set(id,{res,rej});
+      setTimeout(()=>{ if(this.pending.delete(id)) rej(new Error(method+" timed out")); }, timeout); }); }
+  notify(method, params){ this.post({jsonrpc:"2.0",method,params}); }
+  recv(e){ const m=e.data; if(!m||m.jsonrpc!=="2.0") return;
+    if(m.id!=null && !m.method){ const p=this.pending.get(m.id); if(!p) return; this.pending.delete(m.id);
+      m.error? p.rej(new Error(m.error.message||"error")) : p.res(m.result); return; }
+    if(m.method && m.id!=null){ this.post({jsonrpc:"2.0",id:m.id,result:{}}); return; } // teardown / ping
+    if(m.method==="ui/notifications/tool-result" && this.onResult) this.onResult(m.params);
+    if(m.method==="ui/notifications/host-context-changed") applyHostContext(m.params);
+  }
+  async init(){
+    const r = await this.request("ui/initialize", {protocolVersion:"2026-01-26",
+      appInfo:{name:"agent-monitor",version:VERSION}, appCapabilities:{availableDisplayModes:["inline","fullscreen"]}}, 2500);
+    this.notify("ui/notifications/initialized", {});
+    return r||{};
+  }
+  async poll(args){ const r = await this.request("tools/call", {name:"monitor_poll", arguments:args});
+    if(r?.isError) throw new Error(r.content?.[0]?.text||"poll failed"); return r?.structuredContent; }
+}
+class Http { constructor(){ this.name="http"; }
+  async poll(a){ const q=new URLSearchParams({fp:a.fingerprint||"", focus:a.focus||"", limit:a.limit||15});
+    const r = await fetch("/api/state?"+q, {cache:"no-store"}); if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); } }
+class Demo { constructor(){ this.name="demo"; this.data=demoData(); }
+  async poll(a){ const st=this.data; const key=a.focus||st.sessions[0].key;
+    return {changed:true, fingerprint:"demo", state:st, focus:key, detail:st.details[key]}; } }
+
+function applyHostContext(ctx){
+  if(!ctx) return;
+  if(ctx.theme){ S.hostTheme = ctx.theme; if(!localStorage.getItem("am_theme")) setTheme(ctx.theme); }
+  if(ctx.displayMode) document.documentElement.dataset.mode = ctx.displayMode;
+}
+function setTheme(t){ document.documentElement.dataset.theme = t==="dark"?"dark":"light"; }
+
+function ingest(p){
+  if(!p) return;
+  if(p.changed===false){ S.lastOk=Date.now(); return; }
+  if(p.state) S.st = p.state;
+  if(p.fingerprint) S.fp = p.fingerprint;
+  if(!S.selected && p.focus) S.selected = p.focus;
+  if(p.detail && (!S.selected || p.detail.key===S.selected || (p.detail.dispatch_ids||[]).some(x=>S.selected.endsWith(x)))){
+    S.detail = p.detail; S.selected = p.detail.key; }
+  if(!S.selected && S.st?.sessions?.length) S.selected = S.st.sessions[0].key;
+  S.lastOk = Date.now(); S.error = "";
+  render();
+}
+
+let timer=null, busy=false;
+async function tick(force){
+  if(busy) return; busy=true;
+  try { ingest(await S.transport.poll({fingerprint: force?"":S.fp, focus:S.selected, limit:20})); }
+  catch(e){ S.error = String(e.message||e); renderFoot(); }
+  finally { busy=false; schedule(); }
+}
+function schedule(){
+  clearTimeout(timer); if(S.transport?.name==="demo") return;
+  const running = (S.st?.sessions||[]).some(s=>s.status==="running");
+  timer = setTimeout(()=>tick(false), document.hidden? 8000 : running? 1200 : 3000);
+}
+
+/* ---------------------------------------------------------------- events */
+$("lanes").addEventListener("click", e=>{ const b=e.target.closest("[data-agent]"); if(!b) return; S.agent=b.dataset.agent; render(); });
+$("q").addEventListener("input", e=>{ S.q=e.target.value; renderBoard(); });
+$("board").addEventListener("click", e=>{ const b=e.target.closest("[data-key]"); if(!b) return;
+  if(S.selected!==b.dataset.key){ S.selected=b.dataset.key; S.detail=null; S.open.clear(); S.userPicked=true; }
+  $("app").dataset.view="detail"; renderBoard(); renderTape(); tick(true); });
+$("tape").addEventListener("click", e=>{
+  if(e.target.closest("#back")){ $("app").dataset.view="list"; return; }
+  if(e.target.closest("#follow")){ S.follow=!S.follow; renderTape(); return; }
+  const k=e.target.closest("[data-kind]"); if(k){ S.kind=k.dataset.kind; renderTape(); } });
+$("tape").addEventListener("toggle", e=>{ const d=e.target; if(!d.dataset?.id) return;
+  if(d.open){ S.open.add(d.dataset.id); S.open.delete("x"+d.dataset.id); } else { S.open.delete(d.dataset.id); S.open.add("x"+d.dataset.id); } }, true);
+$("theme").addEventListener("click", ()=>{ const t=document.documentElement.dataset.theme==="dark"?"light":"dark";
+  setTheme(t); try{localStorage.setItem("am_theme",t);}catch(_){} });
+$("full").addEventListener("click", ()=>S.transport.request?.("ui/request-display-mode",{mode:"fullscreen"}).then(r=>r?.mode&&(document.documentElement.dataset.mode=r.mode)).catch(()=>{}));
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) tick(false); });
+setInterval(()=>{ if(S.st) { renderFoot(); } }, 5000);
+
+/* ------------------------------------------------------------------ boot */
+async function boot(){
+  let saved=null; try{ saved=localStorage.getItem("am_theme"); }catch(_){}
+  setTheme(params.get("theme") || saved || (matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"));
+  if(params.get("focus")) S.selected = params.get("focus");
+  render();
+  if(params.get("demo")){ S.transport = new Demo(); return tick(true); }
+  if(window.parent !== window){
+    const m = new Mcp(); let pending=null; m.onResult = r => { if(r?.structuredContent) { pending=r.structuredContent; if(S.transport) ingest(pending); } };
+    try {
+      const init = await m.init(); S.transport = m;
+      if(!init.hostContext?.displayMode) document.documentElement.dataset.mode = innerHeight < 420 ? "inline" : "";
+      applyHostContext(init.hostContext); $("full").hidden = false;
+      new ResizeObserver(()=>m.notify("ui/notifications/size-changed",{width:document.documentElement.scrollWidth,height:$("app").offsetHeight})).observe($("app"));
+      if(pending) ingest(pending);
+      return tick(!pending);
+    } catch(_){ /* not an MCP host: fall through */ }
+  }
+  if(location.protocol.startsWith("http")){
+    try { const r = await fetch("/api/health",{cache:"no-store"}); if(r.ok){ S.transport = new Http(); return tick(true); } } catch(_){}
+  }
+  S.transport = new Demo(); tick(true);
+}
+
+/* ------------------------------------------------------------- demo data */
+function demoData(){
+  const now=Date.now(), m=60000;
+  const codexKey="codex:019ac2-demo", agKey="antigravity:7f3e-demo", clKey="claude:b41d-demo";
+  const sessions=[
+    {agent:"codex",id:"019ac2-demo",key:codexKey,title:"Add retry with jittered backoff to the upload client",project:"photo-sync",model:"gpt-5-codex",status:"running",updated_ms:now-4000,dispatches:[{dispatch_id:"dispatch-20261127-0931-a1f3",host:"claude",mode:"write",sandbox:"workspace-write"}],last_activity:"$ npm test -- upload  → running"},
+    {agent:"antigravity",id:"7f3e-demo",key:agKey,title:"Plan the offline mode for the photo-sync app",project:"photo-sync",model:"gemini-pro",status:"running",updated_ms:now-9000,last_activity:"⚙ dispatch_codex — Add retry with jittered backoff"},
+    {agent:"claude",id:"b41d-demo",key:clKey,title:"Review the Codex upload-client change",project:"photo-sync",model:"claude-opus",status:"idle",updated_ms:now-6*m,last_activity:"💬 The retry logic looks right; one edge case on 429…"},
+    {agent:"codex",id:"019ab7-demo",key:"codex:019ab7-demo",title:"Read-only review: find unbounded caches",project:"photo-sync",model:"gpt-5-codex",status:"failed",updated_ms:now-42*m,last_activity:"$ rg -n \"new Map\" src  → exit 2"},
+  ];
+  const det = {
+    agent:"codex",id:"019ac2-demo",key:codexKey,title:sessions[0].title,cwd:"~/code/photo-sync",project:"photo-sync",model:"gpt-5-codex",effort:"medium",status:"running",source:"exec",
+    updated_ms:now-4000,tokens:{input:184200,cached:151900,output:6210,total:190410},dispatches:sessions[0].dispatches,dispatch_ids:["dispatch-20261127-0931-a1f3"],
+    turns:[{turn_id:"t1",started_ms:now-3*m,status:"running",model:"gpt-5-codex",cmd_count:3,
+      prompt:"Add retry with jittered exponential backoff (max 5 attempts) to src/upload/client.ts. Only touch that file and its test. Run `npm test -- upload` and report changed files + pass/fail.",
+      files:[{path:"src/upload/client.ts",kind:"update"},{path:"src/upload/client.test.ts",kind:"update"}],
+      events:[
+        {kind:"message",ts:now-170000,text:"Reading the upload client and its tests first."},
+        {kind:"command",ts:now-160000,cmd:"sed -n '1,80p' src/upload/client.ts",exit_code:0,duration_s:0.1,output:"export async function upload(file: Blob) {\n  const res = await fetch(endpoint, { method: 'PUT', body: file });\n  if (!res.ok) throw new UploadError(res.status);\n  return res.json();\n}"},
+        {kind:"file_change",ts:now-120000,changes:[{path:"src/upload/client.ts",kind:"update",diff:"@@ -1,5 +1,14 @@\n-export async function upload(file: Blob) {\n-  const res = await fetch(endpoint, { method: 'PUT', body: file });\n-  if (!res.ok) throw new UploadError(res.status);\n-  return res.json();\n+export async function upload(file: Blob, attempts = 5) {\n+  for (let i = 0; ; i++) {\n+    const res = await fetch(endpoint, { method: 'PUT', body: file });\n+    if (res.ok) return res.json();\n+    if (i + 1 >= attempts || !retryable(res.status)) throw new UploadError(res.status);\n+    await sleep(backoff(i));\n+  }\n }"}]},
+        {kind:"file_change",ts:now-80000,changes:[{path:"src/upload/client.test.ts",kind:"update",diff:"@@ -12,0 +13,9 @@\n+it('retries 503 then succeeds', async () => {\n+  mockFetch([503, 503, 200]);\n+  await expect(upload(blob)).resolves.toEqual({ ok: true });\n+});"}]},
+        {kind:"command",ts:now-30000,cmd:"npm test -- upload",exit_code:1,duration_s:6.2,output:"FAIL src/upload/client.test.ts\n  ✕ retries 503 then succeeds (5012 ms)\n    Timeout - backoff() is not mocked"},
+        {kind:"message",ts:now-20000,text:"The test waits on real timers. Switching the test to fake timers."},
+        {kind:"command",ts:now-4000,cmd:"npm test -- upload",exit_code:null,status:"running",output:""},
+      ]}]};
+  const agDet = {agent:"antigravity",id:"7f3e-demo",key:agKey,title:sessions[1].title,cwd:"~/code/photo-sync",model:"gemini-pro",status:"running",updated_ms:now-9000,
+    tokens:{input:96000,cached:61000,output:4200},turns:[{turn_id:"a1",started_ms:now-6*m,status:"running",prompt:"Plan offline mode. Delegate the mechanical parts to Codex.",
+      files:[],events:[{kind:"thinking",ts:now-5*m,text:"Uploads need to survive flaky networks before the queue work makes sense."},
+      {kind:"tool",ts:now-4*m,name:"agent-monitor.dispatch_codex",summary:"Add retry with jittered backoff",input:"{\"mode\":\"write\",\"effort\":\"medium\"}",output:"DISPATCH_ID: dispatch-20261127-0931-a1f3"},
+      {kind:"message",ts:now-3*m,text:"Codex is on the retry change. Meanwhile I'll sketch the offline queue: **IndexedDB** store, `navigator.onLine` listener, and a replay worker."}]}]};
+  const clDet = {agent:"claude",id:"b41d-demo",key:clKey,title:sessions[2].title,cwd:"~/code/photo-sync",model:"claude-opus",status:"idle",updated_ms:now-6*m,
+    turns:[{turn_id:"c1",started_ms:now-12*m,ended_ms:now-6*m,duration_s:360,status:"completed",prompt:"Watch the Codex dispatch and review its diff when it finishes.",files:[],
+      events:[{kind:"tool",ts:now-11*m,name:"agent-monitor.watch_session",summary:"codex:019ac2-demo",output:"New activity after 41s"},
+      {kind:"command",ts:now-7*m,cmd:"git diff --stat",exit_code:0,duration_s:0.2,output:" src/upload/client.ts      | 14 +++++++---\n src/upload/client.test.ts |  9 +++++++\n 2 files changed"}],
+      final_message:"The retry logic looks right. One edge case: a `429` with `Retry-After` should use that delay instead of the computed backoff. I'd ask Codex for a follow-up round."}]};
+  const failDet = {agent:"codex",id:"019ab7-demo",key:"codex:019ab7-demo",title:sessions[3].title,model:"gpt-5-codex",status:"failed",updated_ms:now-42*m,
+    turns:[{turn_id:"f1",started_ms:now-44*m,status:"failed",prompt:"Read-only review: list unbounded in-memory caches.",files:[],
+      events:[{kind:"command",ts:now-43*m,cmd:"rg -n \"new Map\" src",exit_code:2,output:"rg: src: No such file or directory"},{kind:"error",ts:now-42*m,text:"Turn failed: working directory not found."}]}]};
+  return {generated_ms:now,agents:{codex:{enabled:true,sessions:2,running:1},antigravity:{enabled:true,sessions:1,running:1},claude:{enabled:true,sessions:1,running:0}},
+    sessions, dispatches:[], details:{[codexKey]:det,[agKey]:agDet,[clKey]:clDet,"codex:019ab7-demo":failDet}};
+}
+boot();
+</script>
+</body>
+</html>
