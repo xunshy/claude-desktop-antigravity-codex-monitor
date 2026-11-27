@@ -97,6 +97,16 @@ def owned(path: pathlib.Path) -> bool:
     return (path / MARKER).is_file()
 
 
+def _retry(action, fallback, attempts: int = 8) -> None:
+    for i in range(attempts):
+        try:
+            action()
+            return
+        except PermissionError:
+            time.sleep(0.25 * (i + 1))
+    fallback()
+
+
 def replace_dir(src: pathlib.Path, dest: pathlib.Path) -> None:
     if dest.exists() and not owned(dest):
         raise SystemExit(f"Refusing to overwrite {dest}: it was not created by this installer.")
@@ -106,11 +116,11 @@ def replace_dir(src: pathlib.Path, dest: pathlib.Path) -> None:
         target = staging / "x"
         shutil.copytree(src, target, ignore=IGNORE)
         (target / MARKER).write_text(f"installed {time.strftime('%Y-%m-%d %H:%M:%S')}\n", encoding="utf-8")
-        old = None
         if dest.exists():
-            old = staging / "old"
-            dest.rename(old)
-        target.rename(dest)
+            _retry(lambda: dest.rename(staging / "old"), fallback=lambda: shutil.rmtree(dest))
+        # A running host (e.g. Antigravity watching its plugins folder) can block renames on Windows;
+        # fall back to copying in place.
+        _retry(lambda: target.rename(dest), fallback=lambda: shutil.copytree(target, dest, dirs_exist_ok=True))
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
@@ -127,7 +137,9 @@ def edit_json(path: pathlib.Path, change) -> None:
     if path.is_file():
         text = path.read_text(encoding="utf-8-sig")
         data = json.loads(text) if text.strip() else {}
-        shutil.copy2(path, path.with_name(path.name + ".bak"))
+        backup = path.with_name(path.name + ".bak")
+        if not backup.exists():  # keep the pre-install original across re-installs
+            shutil.copy2(path, backup)
     change(data)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -204,6 +216,15 @@ def install_antigravity(python: str) -> dict:
 
 
 # ---------------------------------------------------------------- commands --
+def _read_config(path: pathlib.Path) -> dict:
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+        data = json.loads(text) if text.strip() else {}
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def cmd_doctor(a) -> dict:
     return {
         "python": find_python(a.python),
@@ -211,9 +232,7 @@ def cmd_doctor(a) -> dict:
         "installed": {
             "core": owned(APP_DIR),
             "claude_skills": [s for s in SKILLS if owned(CLAUDE_SKILLS / s)],
-            "claude_desktop": [str(p) for p in claude_desktop_configs()
-                               if NAME in (json.loads(p.read_text(encoding="utf-8-sig") or "{}").get("mcpServers") or {})]
-            if claude_desktop_configs() else [],
+            "claude_desktop": [str(p) for p in claude_desktop_configs() if NAME in (_read_config(p).get("mcpServers") or {})],
             "antigravity": owned(AG_PLUGIN),
         },
     }
